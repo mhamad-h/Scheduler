@@ -22,7 +22,7 @@ A fast, good-looking class scheduler for Lebanese American University. Add the c
   - Shows final exam and one-off dates, and warns when two exams clash.
 - **Saved slots (A, B, C…).** Rename, reorder, swap sections, copy one slot's CRNs or all of them (space, comma or newline separated), and share a link.
 - **Fast.** The solver runs in a Web Worker and checks conflicts with bitsets. Sections with identical times and instructor are merged, and their alternate CRNs are shown in case one fills up.
-- **Seats.** Capacity, registered and remaining seats for every section of the two newest terms, refreshed every 12 hours. Full sections are flagged, the "or" CRNs show their own seats, and **Hide full sections** keeps them out of results. Seats move fast during registration, so confirm on Banner.
+- **Seats.** Capacity, registered and remaining seats for every section of the two newest terms. Data refreshes every 6 hours during registration (including 7:05 am Beirut, when registration batches open) and every 12 hours otherwise; set `REGISTRATION_UNTIL` in `.github/workflows/deploy.yml` for each registration period. Full sections are flagged, the "or" CRNs show their own seats, and **Hide full sections** keeps them out of results. Seats move fast during registration, so confirm on Banner.
 - Light and dark themes, works on phones, and everything is stored locally in your browser.
 
 ## How the data is fetched

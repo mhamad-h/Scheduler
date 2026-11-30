@@ -4,10 +4,19 @@ on:
   push:
     branches: [main]
   schedule:
-    # every 12 hours: 00:17 and 12:17 UTC (3:17 am/pm Beirut time in winter). Run it by hand from
-    # Actions > Refresh data & deploy > Run workflow whenever you want fresh data sooner.
-    - cron: '17 */12 * * *'
+    # 05:05, 11:05, 17:05, 23:05 UTC = 7:05 am, 1:05 pm, 7:05 pm, 1:05 am Beirut (winter, UTC+2).
+    # Registration batches open at 7:00 am Beirut, so the 7:05 run catches each opening.
+    # During registration (until REGISTRATION_UNTIL below) all four run: every 6 hours.
+    # Otherwise only the 7:05 am and 7:05 pm runs do: every 12 hours (see the "when" job).
+    # In summer Beirut is UTC+3, so these become 8:05 am etc. — shift the hours by one if that matters.
+    # Run it by hand any time from Actions > Refresh data & deploy > Run workflow.
+    - cron: '5 5,11,17,23 * * *'
   workflow_dispatch:
+
+env:
+  # Last day of a registration period (YYYY-MM-DD). Until then, data refreshes every 6 hours.
+  # Set it again for the next registration period.
+  REGISTRATION_UNTIL: '2026-12-04'
 
 permissions:
   contents: write
@@ -19,7 +28,28 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Decides whether a scheduled run should go ahead: always during registration; outside it only
+  # the morning and evening runs (scheduled runs can start late, so it goes by time windows).
+  when:
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      - id: check
+        run: |
+          today=$(date -u +%F)
+          hour=$((10#$(date -u +%H)))
+          run=true
+          if [ "${{ github.event_name }}" = "schedule" ] && [[ "$today" > "$REGISTRATION_UNTIL" ]]; then
+            # keep the 05:05 and 17:05 UTC runs (allowing for delays), skip the 11:05 and 23:05 ones
+            if ! { [ $hour -ge 5 ] && [ $hour -lt 11 ]; } && ! { [ $hour -ge 17 ] && [ $hour -lt 23 ]; }; then run=false; fi
+          fi
+          echo "registration until $REGISTRATION_UNTIL, today $today, hour $hour UTC -> run=$run"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: when
+    if: needs.when.outputs.run == 'true'
     runs-on: ubuntu-latest
     outputs:
       sha: ${{ steps.built.outputs.sha }}
