@@ -1,5 +1,5 @@
 // Scrape the newest LAU terms from Banner into public/data/*.json.
-// Usage: npm run scrape [-- --terms 202720,202710] [-- --count 3] [-- --save-fixtures]
+// Usage: npm run scrape [-- --terms 202720,202710] [-- --count 3] [-- --seat-terms N | --no-seats] [-- --save-fixtures]
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -55,27 +55,50 @@ async function addSeats(client: BannerClient, term: string, sections: Section[],
 }
 
 async function main() {
-  const client = new BannerClient();
-  const landing = await client.landing();
-  const allTerms = parseSelect(landing, 'p_term').map((o) => ({ code: o.value, name: o.text.replace(/\s*\(View only\)\s*/i, '').trim() }));
+  const landing = await new BannerClient().landing();
+  // Banner labels terms that are closed to registration "(View only)"
+  const allTerms = parseSelect(landing, 'p_term').map((o) => ({
+    code: o.value,
+    name: o.text.replace(/\s*\(View only\)\s*/i, '').trim(),
+    open: !/\(View only\)/i.test(o.text),
+  }));
   const explicit = argVal('--terms')?.split(',');
   const count = Number(argVal('--count') ?? 3);
-  // seat numbers only matter while people register: the newest N terms (0 = none)
-  const seatTerms = args.includes('--no-seats') ? 0 : Number(argVal('--seat-terms') ?? 2);
   const terms = explicit
     ? allTerms.filter((t) => explicit.includes(t.code))
     : allTerms.filter((t) => isRegularTerm(t.name)).slice(0, count);
   if (!terms.length) throw new Error('No terms found on Banner landing page');
+  // Seat numbers only matter for terms people can still register for. Banner calls a term "(View only)"
+  // both before its registration opens and after it closes, so: seats for every term from the newest
+  // down to the oldest one open for registration (future view-only terms included, past ones skipped);
+  // just the newest when none is open. --seat-terms N = the newest N instead; --no-seats = none.
+  // (terms are newest first, as Banner lists them)
+  const seatTermsArg = argVal('--seat-terms');
+  const oldestOpen = terms.map((t) => t.open).lastIndexOf(true);
+  const seatCount = args.includes('--no-seats') ? 0 : seatTermsArg !== undefined ? Number(seatTermsArg) : Math.max(oldestOpen, 0) + 1;
+  const wantSeats = (i: number) => i < seatCount;
 
   await mkdir(outDir, { recursive: true });
-  const infos: TermInfo[] = [];
-  let fresh = 0; // terms refreshed successfully this run
   const limit = pLimit(4); // subject-by-subject listings (fallback only)
   const seatLimit = pLimit(6); // seat pages: small, fast requests
   const saveFixtures = args.includes('--save-fixtures');
 
-  for (const term of terms) {
+  // All terms at once, each with its own Banner session (a session remembers which term was picked).
+  const results = await Promise.all(terms.map((term, i) => scrapeTerm(term, i)));
+  const fresh = results.filter((r) => r?.fresh).length; // terms refreshed successfully this run
+
+  // Fail the run (so GitHub shows a red ✗ and emails the owner) if no term could be refreshed,
+  // without touching terms.json — the site keeps showing the last good data and check time.
+  if (fresh === 0) throw new Error(`Could not refresh any term from Banner (${terms.length} tried)`);
+
+  // generatedAt = when Banner was last checked successfully
+  const infos: TermInfo[] = results.flatMap((r) => (r ? [r.info] : []));
+  await writeFile(join(outDir, 'terms.json'), JSON.stringify({ generatedAt: new Date().toISOString(), terms: infos }, null, 1));
+
+  async function scrapeTerm(term: (typeof terms)[number], index: number): Promise<{ info: TermInfo; fresh: boolean } | null> {
     const t0 = Date.now();
+    const client = new BannerClient();
+    await client.landing();
     const termPage = await client.selectTerm(term.code);
     const subjects = parseSelect(termPage, 'sel_subj');
     if (!subjects.length) throw new Error(`No subjects for ${term.name}`);
@@ -108,7 +131,7 @@ async function main() {
         limit(async () => {
           try {
             const html = await client.searchSubject(term.code, s.value);
-            if (args.includes('--save-fixtures') && term === terms[0] && ['MTH', 'PHY', 'BUS', 'CSC'].includes(s.value)) {
+            if (args.includes('--save-fixtures') && index === 0 && ['MTH', 'PHY', 'BUS', 'CSC'].includes(s.value)) {
               await mkdir(join(root, 'scraper', 'fixtures'), { recursive: true });
               await writeFile(join(root, 'scraper', 'fixtures', `${s.value}.html`), html);
             }
@@ -131,14 +154,14 @@ async function main() {
     // Don't overwrite good data with a partial scrape.
     if (failed > subjects.length * 0.1 || sections.length === 0) {
       console.warn(`  ! ${term.name}: ${failed}/${subjects.length} subjects failed — keeping previous data`);
-      if (prev)
-        infos.push({ code: term.code, name: term.name, updatedAt: prev.updatedAt, sections: prev.sections.length, courses: new Set(prev.sections.map(courseKey)).size, ...(prev.seatsAt ? { seatsAt: prev.seatsAt } : {}) });
-      continue;
+      if (!prev) return null;
+      const info = { code: term.code, name: term.name, updatedAt: prev.updatedAt, sections: prev.sections.length, courses: new Set(prev.sections.map(courseKey)).size, ...(prev.seatsAt ? { seatsAt: prev.seatsAt } : {}) };
+      return { info, fresh: false };
     }
 
     let seatsAt: string | undefined;
     let seatNote = '';
-    if (terms.indexOf(term) < seatTerms) {
+    if (wantSeats(index)) {
       const t1 = Date.now();
       const r = await addSeats(client, term.code, sections, prev, seatLimit);
       seatsAt = r.seatsAt;
@@ -155,20 +178,12 @@ async function main() {
       changed = false;
     }
     if (changed) await writeFile(file, JSON.stringify({ term: term.code, name: term.name, updatedAt, seatsAt, sections } satisfies TermData));
-    fresh++;
     const courses = new Set(sections.map(courseKey)).size;
-    infos.push({ code: term.code, name: term.name, updatedAt, sections: sections.length, courses, ...(seatsAt ? { seatsAt } : {}) });
     console.log(
-      `✓ ${term.name} (${term.code}): ${sections.length} sections, ${courses} courses, ${subjects.length} subjects listed in ${listedIn}s (${mode})${seatNote} — ${changed ? 'CHANGED' : 'unchanged'}`,
+      `✓ ${term.name} (${term.code}${term.open ? ', open for registration' : ''}): ${sections.length} sections, ${courses} courses, ${subjects.length} subjects listed in ${listedIn}s (${mode})${seatNote} — ${changed ? 'CHANGED' : 'unchanged'}`,
     );
+    return { info: { code: term.code, name: term.name, updatedAt, sections: sections.length, courses, ...(seatsAt ? { seatsAt } : {}) }, fresh: true };
   }
-
-  // Fail the run (so GitHub shows a red ✗ and emails the owner) if no term could be refreshed,
-  // without touching terms.json — the site keeps showing the last good data and check time.
-  if (fresh === 0) throw new Error(`Could not refresh any term from Banner (${terms.length} tried)`);
-
-  // generatedAt = when Banner was last checked successfully
-  await writeFile(join(outDir, 'terms.json'), JSON.stringify({ generatedAt: new Date().toISOString(), terms: infos }, null, 1));
 }
 
 main().catch((err) => {
