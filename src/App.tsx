@@ -474,6 +474,20 @@ export function App() {
             </Card>
           )}
 
+          {mode.kind === 'results' && hasWork && result && result.total > 0 && !ranking.length && (
+            <Card className="flex items-start gap-3 p-5">
+              <div className="rounded-full bg-warn-soft p-2 text-warn">
+                <Icon name="alert" className="size-5" />
+              </div>
+              <div>
+                <div className="font-semibold">No schedule has seats in every class</div>
+                <p className="mt-1 text-sm text-muted">
+                  All {result.total.toLocaleString()} schedules include at least one full or closed section. Pick another ranking to see them.
+                </p>
+              </div>
+            </Card>
+          )}
+
           {view && (
             <div className={cx('grid gap-4', mode.kind === 'results' && 'xl:grid-cols-[minmax(0,1fr)_260px]')}>
               <Card className="min-w-0 p-3 sm:p-5">
