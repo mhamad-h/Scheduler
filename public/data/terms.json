@@ -1,13 +1,13 @@
 {
- "generatedAt": "2026-12-03T05:02:56.618Z",
+ "generatedAt": "2026-12-03T07:02:48.861Z",
  "terms": [
   {
    "code": "202720",
    "name": "Spring 2027",
-   "updatedAt": "2026-12-03T05:02:56.606Z",
-   "sections": 2418,
+   "updatedAt": "2026-12-03T07:02:48.853Z",
+   "sections": 2419,
    "courses": 968,
-   "seatsAt": "2026-12-03T05:02:56.606Z"
+   "seatsAt": "2026-12-03T07:02:48.853Z"
   },
   {
    "code": "202710",
