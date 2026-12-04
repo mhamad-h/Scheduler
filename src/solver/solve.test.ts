@@ -176,6 +176,15 @@ describe('seats', () => {
     const none = run([full, other], [course('BIO 201')], noFilters({ hideFull: true }));
     expect(none.diagnosis?.message).toMatch(/they are full/);
   });
+
+  it('"Seats available" ranking keeps only schedules where every class has seats', () => {
+    const r = run([full, open, other], [course('BIO 201')]);
+    expect(r.total).toBe(2);
+    expect(r.rankings['seats'].map((i) => r.schedules[i].picks.map((p) => r.candidates[p].crns))).toEqual([[[open.crn, full.crn]]]);
+    expect(r.rankings['balanced']).toHaveLength(2);
+    const none = run([full, other], [course('BIO 201')]);
+    expect(none.rankings['seats']).toEqual([]);
+  });
 });
 
 describe('split credits (COE 211: 4+0 or 3+1)', () => {

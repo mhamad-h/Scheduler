@@ -4,7 +4,7 @@ import type { Candidate, Features, Filters, Group, Schedule, SolveInput, SolveRe
 import { cost, CUSTOM_ID, PRESETS } from './rank.ts';
 import { poolCourses } from './pool.ts';
 import { courseCredits } from '../data/credits.ts';
-import { seatRank } from '../lib/seats.ts';
+import { noSeats, seatRank } from '../lib/seats.ts';
 
 const popcount = (n: number) => {
   n = n - ((n >> 1) & 0x55555555);
@@ -377,6 +377,9 @@ export function solve(input: SolveInput): SolveResult {
 
   const presetWeights: [string, Weights][] = [...PRESETS.map((p) => [p.id, p.weights] as [string, Weights]), [CUSTOM_ID, input.customWeights]];
   const heaps = presetWeights.map(() => new TopK(K));
+  const seatsOnly = [...PRESETS.map((p) => !!p.seatsOnly), false];
+  // a candidate has seats if any of its equivalent sections does (they're interchangeable CRNs)
+  const candSeats = candidates.map((c) => c.sections.some((i) => !noSeats(sections[i])));
 
   const picks = new Int32Array(G).fill(-1); // indexed by group id
   const allowed: Uint32Array[] = Array.from({ length: G + 1 }, () => new Uint32Array(W));
@@ -438,7 +441,15 @@ export function solve(input: SolveInput): SolveResult {
     for (let ci = 0; ci < courseIds.length; ci++) if (courseState[ci] === 2) missing++;
     const f = computeFeatures(perDay, { courses: included.size, missing, credits, preferred, unscheduled });
     let sched: Schedule | null = null;
+    let seatsOk: boolean | undefined;
     for (let h = 0; h < heaps.length; h++) {
+      if (seatsOnly[h] && !(seatsOk ??= picks.every((c, g) => {
+        if (c < 0) return true;
+        const crn = poolPick?.[g];
+        if (crn === undefined) return candSeats[c];
+        const cand = candidates[c];
+        return !noSeats(sections[cand.sections[cand.crns.indexOf(crn)]]);
+      }))) continue;
       const c = cost(f, presetWeights[h][1]);
       if (c < heaps[h].worst()) {
         sched ??= { picks: Array.from(picks), f, dayMask, poolPick };

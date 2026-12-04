@@ -5,6 +5,8 @@ export interface Preset {
   label: string;
   hint: string;
   weights: Weights;
+  /** only keep schedules where every class still has seats (sections without seat numbers count as open) */
+  seatsOnly?: boolean;
 }
 
 // Every preset first maximises the number of courses that fit (missing has a huge weight),
@@ -63,6 +65,13 @@ export const PRESETS: Preset[] = [
     label: 'Preferred profs',
     hint: 'As many sections with your preferred professors as possible',
     weights: { ...BASE, preferred: -5000, days: DAY, gaps: 0.5, spread: 0.3, earliness: 0.2 },
+  },
+  {
+    id: 'seats',
+    label: 'Seats available',
+    hint: 'Only schedules where every class still has seats, ranked like Balanced',
+    weights: { ...BASE, days: 600, gaps: 0.5, spread: 0.5, earliness: 0.4, lateness: 0.3, noLunch: 30, b2b: 5, preferred: -60 },
+    seatsOnly: true,
   },
 ];
 
