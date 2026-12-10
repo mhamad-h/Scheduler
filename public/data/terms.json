@@ -1,18 +1,18 @@
 {
- "generatedAt": "2026-12-09T20:03:08.094Z",
+ "generatedAt": "2026-12-10T15:02:54.945Z",
  "terms": [
   {
    "code": "202720",
    "name": "Spring 2027",
-   "updatedAt": "2026-12-09T20:03:08.078Z",
-   "sections": 2513,
+   "updatedAt": "2026-12-10T15:02:54.929Z",
+   "sections": 2514,
    "courses": 980,
    "seatsAt": "2026-12-09T07:39:40.822Z"
   },
   {
    "code": "202710",
    "name": "Fall 2026",
-   "updatedAt": "2026-12-09T15:01:31.463Z",
+   "updatedAt": "2026-12-10T15:01:36.352Z",
    "sections": 2600,
    "courses": 976
   },
